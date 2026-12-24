@@ -1,0 +1,145 @@
+"""Accesibilidad de la página, probada en un navegador real.
+
+Instalar:  uv pip install -r requirements-dev.txt
+Ejecutar:  python -m pytest tests
+Usa el Chrome ya instalado en el equipo, sin descargar otro navegador.
+"""
+import threading
+
+import pytest
+from playwright.sync_api import expect, sync_playwright
+from werkzeug.serving import make_server
+
+from main import app
+
+RUTAS = ['/', '/quienes_somos', '/servicios']
+
+
+@pytest.fixture(scope='session')
+def sitio():
+    servidor = make_server('127.0.0.1', 0, app, threaded=True)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    yield f'http://127.0.0.1:{servidor.server_port}'
+    servidor.shutdown()
+
+
+@pytest.fixture(scope='session')
+def navegador():
+    with sync_playwright() as p:
+        chrome = p.chromium.launch(channel='chrome')
+        yield chrome
+        chrome.close()
+
+
+@pytest.fixture
+def abrir(navegador, sitio):
+    """Abre una ruta en una ventana limpia; la prueba falla si la página lanza un error de JavaScript."""
+    contextos, errores = [], []
+
+    def _abrir(ruta='/', ancho=390, alto=844, script=None, **opciones):
+        contexto = navegador.new_context(viewport={'width': ancho, 'height': alto}, base_url=sitio, **opciones)
+        contextos.append(contexto)
+        pagina = contexto.new_page()
+        pagina.on('pageerror', lambda e: errores.append(str(e)))
+        if script:
+            pagina.add_init_script(script)
+        pagina.goto(ruta)
+        return pagina
+
+    yield _abrir
+    for contexto in contextos:
+        contexto.close()
+    assert not errores
+
+
+# --- Estructura: lo que anuncia un lector de pantalla ---
+
+@pytest.mark.parametrize('ruta, titulo, menu', [
+    ('/', 'Página Principal - COOTRASIN', 'Página principal'),
+    ('/quienes_somos', '¿Quiénes Somos? - COOTRASIN', '¿Quiénes somos?'),
+    ('/servicios', 'Servicios - COOTRASIN', 'Servicios'),
+])
+def test_estructura(abrir, ruta, titulo, menu):
+    p = abrir(ruta)
+    assert p.title() == titulo
+    assert p.locator('html').get_attribute('lang') == 'es'
+    assert p.get_by_role('main').count() == 1
+
+    niveles = p.eval_on_selector_all('h1, h2, h3, h4, h5, h6', 'hs => hs.map(h => +h.tagName[1])')
+    assert niveles[0] == 1 and niveles.count(1) == 1, niveles
+    assert all(siguiente - anterior <= 1 for anterior, siguiente in zip(niveles, niveles[1:])), niveles
+
+    actual = p.get_by_role('navigation', name='Menú').locator('[aria-current=page]')
+    assert actual.all_inner_texts() == [menu]
+
+
+def test_servicios_es_una_lista_real(abrir):
+    servicios = abrir('/servicios').get_by_role('main').get_by_role('listitem').all_inner_texts()
+    assert len(servicios) == 17
+    assert not [s for s in servicios if s.startswith('-')]
+
+
+def test_enlaces_de_contacto(abrir):
+    p = abrir('/servicios')
+    assert p.get_by_role('link', name='+57 301 6692885').get_attribute('href') == 'tel:+573016692885'
+    whatsapp = p.get_by_role('link', name='Whatsapp').get_attribute('href')
+    assert 'phone=573016692885' in whatsapp
+    assert 'fbclid' not in whatsapp  # identificador de rastreo de Facebook
+    assert p.locator('a[href="#"]').count() == 0  # enlaces que no llevan a nada
+
+
+# --- Teclado ---
+
+FOCO = '''() => {
+  const e = document.activeElement;
+  if (!e || e === document.body) return null;
+  const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+  const encima = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  return {
+    nombre: e.getAttribute('aria-label') || e.innerText,
+    seVe: e.contains(encima) && r.top >= 0 && r.bottom <= innerHeight,
+    contorno: s.outlineStyle === 'none' ? 0 : parseFloat(s.outlineWidth),
+    alto: Math.round(r.height),
+  };
+}'''
+
+
+@pytest.mark.parametrize('ruta', RUTAS)
+def test_saltar_al_contenido(abrir, ruta):
+    p = abrir(ruta)
+    p.keyboard.press('Tab')
+    saltar = p.get_by_role('link', name='Saltar al contenido principal')
+    expect(saltar).to_be_focused()
+    expect(saltar).to_be_in_viewport(ratio=1)
+    p.keyboard.press('Enter')
+    expect(p.get_by_role('main')).to_be_focused()
+
+
+@pytest.mark.parametrize('ancho', [390, 1440])
+@pytest.mark.parametrize('ruta', RUTAS)
+def test_teclado_recorre_todo_a_la_vista(abrir, ruta, ancho):
+    p = abrir(ruta, ancho)
+    recorrido = []
+    for _ in range(40):
+        p.keyboard.press('Tab')
+        foco = p.evaluate(FOCO)
+        if foco is None:
+            break
+        recorrido.append(foco)
+    else:
+        pytest.fail(f'El teclado queda atrapado: {recorrido[-5:]}')
+
+    nombres = [f['nombre'] for f in recorrido]
+    assert nombres[:1] + nombres[-1:] == ['Saltar al contenido principal', '+57 301 6692885'], nombres
+    assert [f for f in recorrido if not f['seVe']] == []
+    assert [f for f in recorrido if f['contorno'] < 3] == []
+    assert [f for f in recorrido if f['alto'] < 44] == []
+    assert [f for f in recorrido if not f['nombre'].strip()] == []
+
+
+@pytest.mark.parametrize('ruta', RUTAS)
+def test_sin_javascript(abrir, ruta):
+    p = abrir(ruta, java_script_enabled=False)
+    expect(p.get_by_role('heading', level=1)).to_be_visible()
+    p.get_by_role('navigation', name='Menú').get_by_role('link', name='Servicios').click()
+    assert p.title() == 'Servicios - COOTRASIN'

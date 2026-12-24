@@ -1,97 +1,57 @@
-<!DOCTYPE HTML>
-<!--
-	Editorial by HTML5 UP
-	html5up.net | @ajlkn
-	Free for personal and commercial use under the CCA 3.0 license (html5up.net/license)
--->
+<!DOCTYPE html>
 <html lang="es">
-	<head>
-		<title>{% block title %}Página Principal - COOTRASIN{% endblock %}</title>
-		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
-		<link rel="stylesheet" href="../static/css/main.css"/>
-	</head>
-	<body class="is-preload">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Página Principal - COOTRASIN{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+</head>
+<body>
+    <a class="saltar" href="#contenido">Saltar al contenido principal</a>
 
-		<!-- Wrapper -->
-			<div id="wrapper">
+    <header class="cabecera">
+        <p class="marca">COOTRASIN</p>
+        <nav aria-label="Menú">
+            <ul>
+                {% for pagina, texto in [('get_all_posts', 'Página principal'), ('quienes_somos', '¿Quiénes somos?'), ('servicios', 'Servicios')] %}
+                <li><a href="{{ url_for(pagina) }}"{% if request.endpoint == pagina %} aria-current="page"{% endif %}>{{ texto }}</a></li>
+                {% endfor %}
+            </ul>
+        </nav>
+    </header>
 
-				<!-- Main -->
-				    {% block main_content %}
-					<div id="main">
-						<div class="inner">
+    <main id="contenido" tabindex="-1">
+        {% block main_content %}
+        <div class="apertura">
+            <h1>COOTRASIN</h1>
+            <p>Cooperativa de Trabajo y Servicios de Invidentes</p>
+        </div>
+        <div class="cuerpo">
+            <p>En Cootrasin somos una entidad sin ánimo de lucro, de carácter privado y adscrita al sector de economía solidaria, conformada en su mayoría por personas en condición de discapacidad visual y baja visión. Llevamos 34 años al servicio de la población ciega y la comunidad.</p>
+            <a class="boton" href="{{ url_for('quienes_somos') }}">Conoce más<span class="oculto"> sobre quiénes somos</span></a>
+            <img class="logo" src="{{ url_for('static', filename='img/logo-cootrasin.jpg') }}" width="1110" height="712" alt="Logo de Cootrasin: dos manos amarillas que rodean un ojo">
+        </div>
+        {% endblock %}
+    </main>
 
-							<!-- Header -->
-								<header id="header">
-									<h3 class="logo"><strong>Página principal</strong></h3>
-								</header>
-
-							<!-- Banner -->
-								<section id="banner">
-									<div class="content">
-										<header>
-											<h1>COOTRASIN</h1>
-											<p>Cooperativa de Trabajo y Servicios de Invidentes</p>
-										</header>
-										<p>En Cootrasin somos una entidad sin ánimo de lucro, de carácter privado y adscrita al sector de economía solidaria, conformada en su mayoría por personas en condición de discapacidad visual y baja visión. Llevamos 34 años al servicio de la población ciega y la comunidad.</p>
-										<ul class="actions">
-											<li><a href="{{ url_for('quienes_somos') }}" class="button big">Conoce más</a></li>
-										</ul>
-									</div>
-									<span class="image object">
-										<img src="https://www.inci.gov.co/sites/default/files/styles/imagen_interna/public/Art.-cotrasin.jpg?itok=Xq7YZcGg" alt="Logo de Cootrasin - Cooperativa de Trabajo y Servicios de Invidentes" />
-									</span>
-								</section>
-						</div>
-					</div>
-					{% endblock %}
-				<!-- Sidebar -->
-					<div id="sidebar" class="">
-						<div class="inner">
-
-							<!-- Menu -->
-								<nav id="menu">
-									<header class="major">
-										<h2>Menú</h2>
-									</header>
-									<ul>
-										<li><a href="/">Página principal</a></li>
-										<li><a href="{{ url_for('quienes_somos') }}">¿Quiénes somos?</a></li>
-										<li><a href="{{ url_for('servicios') }}">Servicios</a></li>
-										<!-- <li><a href="#">Testimonios</a></li> -->
-									</ul>
-								</nav>
-
-							<!-- Section -->
-								<section>
-									<header class="major">
-										<h2>Contáctanos</h2>
-									</header>
-									<p>¿Desea ponerse en contacto?</p>
-									<ul class="contact">
-										<li class="icon solid fa-envelope"><a href="#">correodeprueba@test.com</a></li>
-										<li class="icon solid fa-phone">+57 301 6692885</li>
-										<li class="icon solid fa-home">Calle 2 a # 24-47,<br>Los Martires, Bogotá D.C</li>
-									</ul>
-								</section>
-
-							<!-- Footer -->
-								<footer id="footer">
-									<p class="copyright">&copy; Cooperativa de Trabajo y Servicios de Invidentes. COOTRASIN - 2026 </p>
-								</footer>
-						</div>
-						<a href="#sidebar" class="toggle">
-							</a>
-					</div>
-
-			</div>
-
-		<!-- Scripts -->
-			<script src="../static/js/jquery.min.js"></script>
-			<script src="../static/js/browser.min.js"></script>
-			<script src="../static/js/breakpoints.min.js"></script>
-			<script src="../static/js/util.js"></script>
-			<script src="../static/js/main.js"></script>
-
-	</body>
+    <footer class="pie">
+        <h2>Contáctanos</h2>
+        <p>¿Desea ponerse en contacto?</p>
+        <dl>
+            <div>
+                <dt>Correo</dt>
+                <dd>correodeprueba@test.com</dd>
+            </div>
+            <div>
+                <dt>Teléfono</dt>
+                <dd><a href="tel:+573016692885">+57 301 6692885</a></dd>
+            </div>
+            <div>
+                <dt>Dirección</dt>
+                <dd>Calle 2 a # 24-47,<br>Los Mártires, Bogotá D.C</dd>
+            </div>
+        </dl>
+        <p class="derechos">&copy; Cooperativa de Trabajo y Servicios de Invidentes. COOTRASIN - 2026</p>
+    </footer>
+</body>
 </html>

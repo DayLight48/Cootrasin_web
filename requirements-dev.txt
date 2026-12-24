@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest==9.2.0
+playwright==1.66.1
+axe-playwright-python==0.1.10
