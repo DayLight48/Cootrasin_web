@@ -4,6 +4,7 @@ Instalar:  uv pip install -r requirements-dev.txt
 Ejecutar:  python -m pytest tests
 Usa el Chrome ya instalado en el equipo, sin descargar otro navegador.
 """
+import json
 import threading
 
 import pytest
@@ -40,6 +41,7 @@ def abrir(navegador, sitio):
 
     def _abrir(ruta='/', ancho=390, alto=844, script=None, **opciones):
         contexto = navegador.new_context(viewport={'width': ancho, 'height': alto}, base_url=sitio, **opciones)
+        contexto.set_default_timeout(5000)
         contextos.append(contexto)
         pagina = contexto.new_page()
         pagina.on('pageerror', lambda e: errores.append(str(e)))
@@ -119,13 +121,14 @@ def test_saltar_al_contenido(abrir, ruta):
     expect(p.get_by_role('main')).to_be_focused()
 
 
-@pytest.mark.parametrize('ancho', [390, 1440])
+@pytest.mark.parametrize('tecla', ['Tab', 'Shift+Tab'])
+@pytest.mark.parametrize('ancho, porcentaje', [(390, 100), (390, 200), (1440, 100)])
 @pytest.mark.parametrize('ruta', RUTAS)
-def test_teclado_recorre_todo_a_la_vista(abrir, ruta, ancho):
-    p = abrir(ruta, ancho)
+def test_teclado_recorre_todo_a_la_vista(abrir, ruta, ancho, porcentaje, tecla):
+    p = abrir(ruta, ancho, script=f"localStorage.setItem('letra', {porcentaje})")
     recorrido = []
     for _ in range(40):
-        p.keyboard.press('Tab')
+        p.keyboard.press(tecla)
         foco = p.evaluate(FOCO)
         if foco is None:
             break
@@ -133,7 +136,7 @@ def test_teclado_recorre_todo_a_la_vista(abrir, ruta, ancho):
     else:
         pytest.fail(f'El teclado queda atrapado: {recorrido[-5:]}')
 
-    nombres = [f['nombre'] for f in recorrido]
+    nombres = [f['nombre'] for f in recorrido][::1 if tecla == 'Tab' else -1]
     assert nombres[:1] + nombres[-1:] == ['Saltar al contenido principal', '+57 301 6692885'], nombres
     assert [f for f in recorrido if not f['seVe']] == []
     assert [f for f in recorrido if f['contorno'] < 3] == []
@@ -145,7 +148,7 @@ def test_teclado_recorre_todo_a_la_vista(abrir, ruta, ancho):
 def test_sin_javascript(abrir, ruta):
     p = abrir(ruta, java_script_enabled=False)
     expect(p.get_by_role('heading', level=1)).to_be_visible()
-    expect(p.get_by_role('button')).to_have_count(0)  # sin JavaScript no harían nada
+    expect(p.get_by_role('button').or_(p.get_by_role('combobox'))).to_have_count(0)  # sin JavaScript no harían nada
     p.get_by_role('navigation', name='Menú').get_by_role('link', name='Servicios').click()
     assert p.title() == 'Servicios - COOTRASIN'
 
@@ -242,3 +245,149 @@ def test_sin_almacenamiento(abrir):
     p.get_by_role('button', name='Contraste').click()
     assert letra(p) == normal * 1.25
     expect(p.locator('body')).to_have_css('background-color', OSCURO)
+
+
+# --- Lectura en voz alta ---
+
+# Voz simulada: anota lo que le piden y termina cada frase cuando la prueba lo ordena.
+# Copia dos manías de Chrome: la lista de voces puede llegar vacía, y cancel() avisa después con 'interrupted'.
+VOZ = """(() => {
+  let actual = null;
+  window.dicho = [];
+  window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  window.terminarFrase = (evento = 'end', datos = {}) => {
+    const esta = actual;
+    actual = null;
+    esta?.['on' + evento]?.(datos);
+    return Boolean(esta);
+  };
+  Object.defineProperty(window, 'speechSynthesis', {value: {
+    getVoices: () => IDIOMAS.map(lang => ({lang})),
+    speak(u) {
+      actual = u;
+      dicho.push({texto: u.text, idioma: u.voice?.lang ?? u.lang, velocidad: u.rate});
+    },
+    cancel() {
+      const esta = actual;
+      actual = null;
+      sessionStorage.callado = 'sí';
+      setTimeout(() => esta?.onerror?.({error: 'interrupted'}));
+    },
+  }});
+})()"""
+
+
+def voz(*idiomas):
+    return VOZ.replace('IDIOMAS', json.dumps(idiomas))
+
+
+def dicho(pagina):
+    return pagina.evaluate('dicho')
+
+
+@pytest.mark.parametrize('ruta', RUTAS)
+def test_solo_suena_al_pedirlo_y_lee_todo_en_orden(abrir, ruta):
+    p = abrir(ruta, script=voz('en-US', 'es-ES', 'es-MX'))
+    esperado = p.evaluate("""() => {
+      const copia = document.querySelector('main').cloneNode(true);
+      copia.querySelectorAll('.audio, .oculto').forEach(e => e.remove());
+      copia.querySelectorAll('img').forEach(i => i.replaceWith(i.alt));
+      return copia.textContent.trim().split(/\\s+/).join(' ');
+    }""")
+    assert dicho(p) == []  # nunca arranca solo: hablaría encima del lector de pantalla
+
+    escuchar = p.get_by_role('button', name='Escuchar esta página')
+    escuchar.press('Enter')
+    while p.evaluate('terminarFrase()'):
+        pass
+    frases = dicho(p)
+    assert ' '.join(f['texto'] for f in frases) == esperado
+    assert {f['idioma'] for f in frases} == {'es-MX'}  # acento latino antes que el de España
+    assert max(len(f['texto']) for f in frases) <= 160  # Chrome corta a los 15 segundos las voces en línea
+    expect(escuchar).to_be_visible()  # al terminar vuelve al principio
+
+
+def test_pausa_y_continua_en_la_misma_frase(abrir):
+    p = abrir(script=voz('es-MX', 'es_CO'))  # Android lo escribe con guion bajo
+    p.get_by_role('button', name='Escuchar esta página').click()
+    p.evaluate('terminarFrase()')
+    frase = dicho(p)[1]
+    assert frase['idioma'] == 'es_CO'
+
+    p.keyboard.press('Escape')
+    p.wait_for_timeout(50)  # llega el 'interrupted' de cancel(), que no debe avanzar ni avisar
+    assert len(dicho(p)) == 2
+    expect(p.locator('#audio-aviso')).to_be_empty()
+    p.get_by_role('button', name='Continuar lectura').click()
+    assert dicho(p)[2:] == [frase]
+    p.get_by_role('button', name='Pausar lectura').click()
+    expect(p.get_by_role('button', name='Continuar lectura')).to_be_visible()
+
+
+def test_velocidad_repite_la_frase_y_se_recuerda(abrir):
+    p = abrir(script=voz('es-MX'))
+    p.get_by_role('button', name='Escuchar esta página').click()
+    p.get_by_label('Velocidad').select_option('Rápida')
+    assert [(f['texto'], f['velocidad']) for f in dicho(p)] == [('COOTRASIN', 1), ('COOTRASIN', 1.5)]
+    p.get_by_role('link', name='Servicios').click()
+    p.wait_for_url('**/servicios')
+    expect(p.get_by_label('Velocidad')).to_have_value('1.5')
+
+
+def test_resalta_la_frase_y_la_sigue_sin_quitarle_la_pagina(abrir):
+    p = abrir('/servicios', script=voz('es-MX'), reduced_motion='reduce')
+    p.get_by_role('button', name='Escuchar esta página').click()
+    for _ in range(12):
+        p.evaluate('terminarFrase()')
+    resaltada = p.evaluate("""() => {
+      const [rango] = CSS.highlights.get('leyendo');
+      const frase = rango.getBoundingClientRect(), franja = document.querySelector('.audio').getBoundingClientRect();
+      return {texto: rango.toString(), seVe: frase.top >= franja.bottom && frase.bottom <= innerHeight};
+    }""")
+    assert resaltada == {'texto': dicho(p)[-1]['texto'], 'seVe': True}
+
+    p.evaluate('scrollTo(0, 0)')  # la persona se va a mirar otra parte
+    p.evaluate('terminarFrase()')
+    assert p.evaluate('scrollY') == 0
+
+
+def test_primer_clic_antes_de_cargar_las_voces(abrir):
+    p = abrir(script=voz())
+    p.get_by_role('button', name='Escuchar esta página').click()
+    assert dicho(p) == [{'texto': 'COOTRASIN', 'idioma': 'es', 'velocidad': 1}]
+
+
+def test_sin_voz_en_espanol_avisa(abrir):
+    p = abrir(script=voz('en-US'))
+    p.get_by_role('button', name='Escuchar esta página').click()
+    expect(p.get_by_role('status').filter(has_text='voz en español')).to_be_visible()
+    assert dicho(p) == []
+
+
+def test_error_de_audio_avisa_y_deja_reintentar(abrir):
+    p = abrir(script=voz('es-MX'))
+    p.get_by_role('button', name='Escuchar esta página').click()
+    p.evaluate("terminarFrase('error', {error: 'synthesis-failed'})")
+    aviso = p.get_by_role('status').filter(has_text='error')
+    expect(aviso).to_be_visible()
+    p.get_by_role('button', name='Continuar lectura').click()
+    expect(aviso).to_have_count(0)
+    assert [f['texto'] for f in dicho(p)] == ['COOTRASIN', 'COOTRASIN']
+
+
+def test_salir_de_la_pagina_la_calla(abrir):
+    p = abrir(script=voz('es-MX'))
+    p.get_by_role('button', name='Escuchar esta página').click()
+    # Con Atrás, el navegador puede devolver la página tal como quedó al salir.
+    p.evaluate("dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}))")
+    p.get_by_role('button', name='Continuar lectura').click()
+    p.evaluate('sessionStorage.clear()')
+    p.get_by_role('link', name='Servicios').click()
+    p.wait_for_url('**/servicios')
+    assert p.evaluate('sessionStorage.callado') == 'sí'
+
+
+def test_sin_api_de_voz_no_hay_boton(abrir):
+    p = abrir(script="Object.defineProperty(window, 'speechSynthesis', {value: undefined})")
+    expect(p.get_by_role('button', name='Contraste')).to_be_visible()
+    expect(p.get_by_role('button', name='Escuchar esta página')).to_have_count(0)

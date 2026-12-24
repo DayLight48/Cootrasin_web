@@ -66,7 +66,8 @@ a {
     color: inherit;
 }
 
-button {
+button,
+select {
     min-width: 48px;
     min-height: 48px;
     padding: 0.2em 0.8em;
@@ -158,8 +159,9 @@ main:focus {
     text-underline-offset: 8px;
 }
 
-/* Los controles que necesitan JavaScript solo salen si lo hay. */
-.ajustes {
+/* Los controles que necesitan JavaScript, o una voz, solo salen si los hay. */
+.ajustes,
+.audio {
     display: none;
 }
 
@@ -196,6 +198,55 @@ main:focus {
     border-color: var(--amarillo);
     background: var(--amarillo);
     color: var(--negro);
+}
+
+/* Lectura en voz alta: acompaña al bajar, para que Pausar siempre esté a mano. */
+
+.voz .audio {
+    color-scheme: dark;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 1.5rem;
+    padding: 8px var(--margen);
+    border-block: 1px solid #777;
+    background: var(--negro);
+    color: #fff;
+    font-size: min(1.1rem, 6.5vw); /* con la letra al 200 % no tapa media pantalla del celular */
+}
+
+.audio div {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+@media (min-height: 500px) {
+    .audio {
+        position: sticky;
+        z-index: 1;
+        top: 0;
+    }
+
+    :root {
+        scroll-padding-top: 8rem; /* el foco no queda tapado por la franja */
+    }
+}
+
+#escuchar {
+    min-width: 12em; /* no cambia de ancho al decir Pausar o Continuar */
+    border-color: var(--amarillo);
+    background: var(--amarillo);
+    color: var(--negro);
+}
+
+#audio-aviso:not(:empty) {
+    flex-basis: 100%;
+}
+
+::highlight(leyendo) {
+    background: light-dark(#111, #f8e81c);
+    color: light-dark(#f8e81c, #111);
 }
 
 /* Contenido: una sola columna a la izquierda, para que la lupa no se pierda nada. */

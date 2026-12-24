@@ -29,6 +29,18 @@
     </header>
 
     <main id="contenido" tabindex="-1">
+        <div class="audio" role="group" aria-label="Lectura en voz alta">
+            <button type="button" id="escuchar">Escuchar esta página</button>
+            <div>
+                <label for="velocidad">Velocidad</label>
+                <select id="velocidad">
+                    <option value="0.75">Lenta</option>
+                    <option value="1" selected>Normal</option>
+                    <option value="1.5">Rápida</option>
+                </select>
+            </div>
+            <p id="audio-aviso" role="status"></p>
+        </div>
         {% block main_content %}
         <div class="portada">
             <h1 class="nombre">COOTRASIN</h1>
