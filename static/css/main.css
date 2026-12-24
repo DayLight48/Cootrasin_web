@@ -17,7 +17,7 @@
     --boton: light-dark(var(--negro), var(--amarillo));
     --boton-texto: light-dark(#fff, var(--negro));
     --margen: clamp(16px, 5vw, 80px);
-    font-size: 125%;
+    font-size: calc(125% * var(--letra, 1)); /* --letra: botones A− y A+ */
     scroll-padding-block: 1rem;
 }
 
@@ -59,11 +59,24 @@ h2 {
 }
 
 h2 {
-    font-size: clamp(1.5rem, 4vw, 2.25rem);
+    font-size: min(clamp(1.5rem, 4vw, 2.25rem), 12vw);
 }
 
 a {
     color: inherit;
+}
+
+button {
+    min-width: 48px;
+    min-height: 48px;
+    padding: 0.2em 0.8em;
+    border: 2px solid;
+    border-radius: 12px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
 }
 
 /* Negro, amarillo y negro: se ve sobre cualquier fondo de la página. */
@@ -116,8 +129,12 @@ main:focus {
 
 .marca {
     color: var(--amarillo);
-    font-size: 1.3rem;
+    font-size: min(1.3rem, 12vw);
     font-weight: 800;
+}
+
+.cabecera nav {
+    margin-right: auto;
 }
 
 .cabecera ul {
@@ -141,6 +158,46 @@ main:focus {
     text-underline-offset: 8px;
 }
 
+/* Los controles que necesitan JavaScript solo salen si lo hay. */
+.ajustes {
+    display: none;
+}
+
+.js .ajustes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0;
+    font-size: 1rem;
+}
+
+.ajustes button {
+    padding: 0.2em 0.4em;
+}
+
+.ajustes #contraste {
+    padding-inline: 0.8em;
+}
+
+.ajustes output {
+    min-width: 3.2em;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.ajustes [aria-disabled="true"] {
+    border-color: #777;
+    color: #aaa;
+    cursor: default;
+}
+
+.ajustes [aria-pressed="true"] {
+    border-color: var(--amarillo);
+    background: var(--amarillo);
+    color: var(--negro);
+}
+
 /* Contenido: una sola columna a la izquierda, para que la lupa no se pierda nada. */
 
 .portada {
@@ -152,7 +209,7 @@ main:focus {
 
 .portada h1 {
     max-width: 26ch;
-    font-size: clamp(1.6rem, 6vw, 3.25rem);
+    font-size: min(clamp(1.6rem, 6vw, 3.25rem), 12vw); /* 12vw: con la letra al 200 % no parte palabras */
 }
 
 .portada .nombre {
@@ -193,7 +250,7 @@ main:focus {
 
 .servicios {
     padding-left: 1.2em;
-    font-size: clamp(1.15rem, 2.4vw, 1.6rem);
+    font-size: min(clamp(1.15rem, 2.4vw, 1.6rem), 12vw);
     font-weight: 600;
     line-height: 1.35;
     list-style: square;
@@ -216,12 +273,16 @@ main:focus {
     object-fit: cover;
 }
 
+.cuerpo > .logo {
+    max-width: 840px;
+}
+
 .boton {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-height: 60px;
-    padding: 0.5em 1.5em;
+    padding: 0.5em min(1.5em, 6vw);
     border: 3px solid var(--boton);
     border-radius: 12px;
     background: var(--boton);
@@ -272,7 +333,8 @@ main:focus {
 }
 
 @media (hover: hover) and (pointer: fine) {
-    .cabecera a:hover {
+    .cabecera a:hover,
+    .ajustes button:not([aria-disabled="true"], [aria-pressed="true"]):hover {
         color: var(--amarillo);
     }
 
@@ -283,11 +345,13 @@ main:focus {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .boton {
+    .boton,
+    button {
         transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease, color 160ms ease;
     }
 
-    .boton:active {
+    .boton:active,
+    button:not([aria-disabled="true"]):active {
         transform: scale(0.97);
     }
 }

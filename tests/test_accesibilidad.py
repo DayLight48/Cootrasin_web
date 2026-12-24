@@ -14,6 +14,7 @@ from werkzeug.serving import make_server
 from main import app
 
 RUTAS = ['/', '/quienes_somos', '/servicios']
+CLARO, OSCURO = 'rgb(255, 255, 255)', 'rgb(17, 17, 17)'
 
 
 @pytest.fixture(scope='session')
@@ -144,6 +145,7 @@ def test_teclado_recorre_todo_a_la_vista(abrir, ruta, ancho):
 def test_sin_javascript(abrir, ruta):
     p = abrir(ruta, java_script_enabled=False)
     expect(p.get_by_role('heading', level=1)).to_be_visible()
+    expect(p.get_by_role('button')).to_have_count(0)  # sin JavaScript no harían nada
     p.get_by_role('navigation', name='Menú').get_by_role('link', name='Servicios').click()
     assert p.title() == 'Servicios - COOTRASIN'
 
@@ -155,7 +157,7 @@ NORMAS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'wcag2aaa', 'b
 
 
 @pytest.mark.parametrize('ancho', [390, 1440])
-@pytest.mark.parametrize('tema, fondo', [('light', 'rgb(255, 255, 255)'), ('dark', 'rgb(17, 17, 17)')])
+@pytest.mark.parametrize('tema, fondo', [('light', CLARO), ('dark', OSCURO)])
 @pytest.mark.parametrize('ruta', RUTAS)
 def test_axe(abrir, ruta, tema, fondo, ancho):
     p = abrir(ruta, ancho, color_scheme=tema)
@@ -164,10 +166,79 @@ def test_axe(abrir, ruta, tema, fondo, ancho):
     assert resultado.violations_count == 0, resultado.generate_report()
 
 
+def letra(pagina):
+    return pagina.evaluate('parseFloat(getComputedStyle(document.documentElement).fontSize)')
+
+
 @pytest.mark.parametrize('ruta', RUTAS)
 def test_sin_desborde_con_letra_al_doble(abrir, ruta):
     p = abrir(ruta, 320)
-    base = p.evaluate('parseFloat(getComputedStyle(document.documentElement).fontSize)')
+    base = letra(p)
     assert base >= 20  # como ONCE; INCI usa 19
     p.add_style_tag(content=f'html {{ font-size: {base * 2}px !important }}')
     assert p.evaluate('document.documentElement.scrollWidth') <= 320
+
+
+# --- Tamaño de letra y contraste ---
+
+# Guarda cómo estaba la página en el instante en que aparece <body>, antes de pintarlo.
+AL_PINTAR = """new MutationObserver((_, o) => {
+  if (!document.body) return;
+  const s = getComputedStyle(document.documentElement);
+  window.alPintar = [parseFloat(s.fontSize), s.colorScheme];
+  o.disconnect();
+}).observe(document, {childList: true, subtree: true})"""
+
+
+def test_letra_se_anuncia_y_se_recuerda(abrir):
+    p = abrir(script=AL_PINTAR)
+    normal = letra(p)
+    mas = p.get_by_role('button', name='Aumentar letra')
+    expect(p.get_by_role('button', name='Reducir letra')).to_have_attribute('aria-disabled', 'true')
+    for nivel in (125, 150, 175, 200, 200):
+        mas.press('Enter')
+        expect(p.get_by_role('status').filter(has_text=f'{nivel} %')).to_be_visible()
+    assert letra(p) == normal * 2
+    expect(mas).to_have_attribute('aria-disabled', 'true')
+    expect(mas).to_be_focused()  # con disabled, el teclado perdería su lugar
+
+    p.get_by_role('link', name='Servicios').click()
+    p.wait_for_url('**/servicios')
+    assert p.evaluate('alPintar[0]') == normal * 2
+    p.get_by_role('button', name='Reducir letra').press('Enter')
+    assert letra(p) == normal * 1.75
+
+
+@pytest.mark.parametrize('sistema, elegido, fondo', [('light', 'dark', OSCURO), ('dark', 'light', CLARO)])
+def test_contraste_se_recuerda(abrir, sistema, elegido, fondo):
+    p = abrir(script=AL_PINTAR, color_scheme=sistema)
+    contraste = p.get_by_role('button', name='Contraste')
+    expect(contraste).to_have_attribute('aria-pressed', 'true' if sistema == 'dark' else 'false')
+    contraste.press('Enter')
+    expect(contraste).to_have_attribute('aria-pressed', 'true' if elegido == 'dark' else 'false')
+    expect(p.locator('body')).to_have_css('background-color', fondo)
+
+    p.get_by_role('link', name='Servicios').click()
+    p.wait_for_url('**/servicios')
+    assert p.evaluate('alPintar[1]') == elegido
+    expect(p.locator('body')).to_have_css('background-color', fondo)
+
+
+def test_contraste_sigue_al_sistema_mientras_no_se_elija(abrir):
+    p = abrir(color_scheme='light')
+    p.emulate_media(color_scheme='dark')
+    expect(p.get_by_role('button', name='Contraste')).to_have_attribute('aria-pressed', 'true')
+
+
+SIN_ALMACENAMIENTO = """Object.defineProperty(window, 'localStorage', {
+  get() { throw new DOMException('bloqueado', 'SecurityError') }
+})"""
+
+
+def test_sin_almacenamiento(abrir):
+    p = abrir(script=SIN_ALMACENAMIENTO)
+    normal = letra(p)
+    p.get_by_role('button', name='Aumentar letra').click()
+    p.get_by_role('button', name='Contraste').click()
+    assert letra(p) == normal * 1.25
+    expect(p.locator('body')).to_have_css('background-color', OSCURO)

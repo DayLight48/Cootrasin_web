@@ -6,6 +6,7 @@
     <title>{% block title %}Página Principal - COOTRASIN{% endblock %}</title>
     <link rel="preload" href="{{ url_for('static', filename='fonts/atkinson-hyperlegible-next.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+    <script src="{{ url_for('static', filename='js/accesibilidad.js') }}"></script>
 </head>
 <body>
     <a class="saltar" href="#contenido">Saltar al contenido principal</a>
@@ -19,6 +20,12 @@
                 {% endfor %}
             </ul>
         </nav>
+        <div class="ajustes" role="group" aria-label="Accesibilidad">
+            <button type="button" id="letra-menos" aria-label="Reducir letra, A−">A−</button>
+            <output id="letra-actual">100 %</output>
+            <button type="button" id="letra-mas" aria-label="Aumentar letra, A+">A+</button>
+            <button type="button" id="contraste" aria-pressed="false">Contraste</button>
+        </div>
     </header>
 
     <main id="contenido" tabindex="-1">
