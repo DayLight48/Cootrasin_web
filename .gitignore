@@ -5,3 +5,4 @@ __pycache__
 pyproject.toml
 uv.lock
 .DS_Store
+sitio
