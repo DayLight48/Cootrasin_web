@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}Página Principal - COOTRASIN{% endblock %}</title>
+    <link rel="preload" href="{{ url_for('static', filename='fonts/atkinson-hyperlegible-next.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
 </head>
 <body>
@@ -22,12 +23,12 @@
 
     <main id="contenido" tabindex="-1">
         {% block main_content %}
-        <div class="apertura">
-            <h1>COOTRASIN</h1>
+        <div class="portada">
+            <h1 class="nombre">COOTRASIN</h1>
             <p>Cooperativa de Trabajo y Servicios de Invidentes</p>
         </div>
         <div class="cuerpo">
-            <p>En Cootrasin somos una entidad sin ánimo de lucro, de carácter privado y adscrita al sector de economía solidaria, conformada en su mayoría por personas en condición de discapacidad visual y baja visión. Llevamos 34 años al servicio de la población ciega y la comunidad.</p>
+            <p class="destacado">En Cootrasin somos una entidad sin ánimo de lucro, de carácter privado y adscrita al sector de economía solidaria, conformada en su mayoría por personas en condición de discapacidad visual y baja visión. Llevamos 34 años al servicio de la población ciega y la comunidad.</p>
             <a class="boton" href="{{ url_for('quienes_somos') }}">Conoce más<span class="oculto"> sobre quiénes somos</span></a>
             <img class="logo" src="{{ url_for('static', filename='img/logo-cootrasin.jpg') }}" width="1110" height="712" alt="Logo de Cootrasin: dos manos amarillas que rodean un ojo">
         </div>
@@ -51,7 +52,7 @@
                 <dd>Calle 2 a # 24-47,<br>Los Mártires, Bogotá D.C</dd>
             </div>
         </dl>
-        <p class="derechos">&copy; Cooperativa de Trabajo y Servicios de Invidentes. COOTRASIN - 2026</p>
+        <p>&copy; Cooperativa de Trabajo y Servicios de Invidentes. COOTRASIN - 2026</p>
     </footer>
 </body>
 </html>

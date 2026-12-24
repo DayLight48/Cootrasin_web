@@ -7,6 +7,7 @@ Usa el Chrome ya instalado en el equipo, sin descargar otro navegador.
 import threading
 
 import pytest
+from axe_playwright_python.sync_playwright import Axe
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
@@ -33,7 +34,7 @@ def navegador():
 
 @pytest.fixture
 def abrir(navegador, sitio):
-    """Abre una ruta en una ventana limpia; la prueba falla si la página lanza un error de JavaScript."""
+    """Abre una ruta en una ventana limpia. Falla con errores de JavaScript, archivos rotos o peticiones a otros servidores."""
     contextos, errores = [], []
 
     def _abrir(ruta='/', ancho=390, alto=844, script=None, **opciones):
@@ -41,6 +42,8 @@ def abrir(navegador, sitio):
         contextos.append(contexto)
         pagina = contexto.new_page()
         pagina.on('pageerror', lambda e: errores.append(str(e)))
+        pagina.on('response', lambda r: r.status < 400 or errores.append(f'{r.status} {r.url}'))
+        pagina.on('request', lambda r: r.url.startswith(sitio) or errores.append(f'otro servidor: {r.url}'))
         if script:
             pagina.add_init_script(script)
         pagina.goto(ruta)
@@ -97,7 +100,7 @@ FOCO = '''() => {
   const encima = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
   return {
     nombre: e.getAttribute('aria-label') || e.innerText,
-    seVe: e.contains(encima) && r.top >= 0 && r.bottom <= innerHeight,
+    seVe: e.contains(encima) && r.top >= 8 && r.bottom + 8 <= innerHeight,  // con su anillo de 8 px
     contorno: s.outlineStyle === 'none' ? 0 : parseFloat(s.outlineWidth),
     alto: Math.round(r.height),
   };
@@ -143,3 +146,28 @@ def test_sin_javascript(abrir, ruta):
     expect(p.get_by_role('heading', level=1)).to_be_visible()
     p.get_by_role('navigation', name='Menú').get_by_role('link', name='Servicios').click()
     assert p.title() == 'Servicios - COOTRASIN'
+
+
+# --- Diseño ---
+
+# AA de WCAG 2.2, buenas prácticas y, por ser para baja visión, el contraste AAA (7:1).
+NORMAS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'wcag2aaa', 'best-practice']
+
+
+@pytest.mark.parametrize('ancho', [390, 1440])
+@pytest.mark.parametrize('tema, fondo', [('light', 'rgb(255, 255, 255)'), ('dark', 'rgb(17, 17, 17)')])
+@pytest.mark.parametrize('ruta', RUTAS)
+def test_axe(abrir, ruta, tema, fondo, ancho):
+    p = abrir(ruta, ancho, color_scheme=tema)
+    assert p.evaluate('getComputedStyle(document.body).backgroundColor') == fondo
+    resultado = Axe().run(p, options={'runOnly': NORMAS, 'resultTypes': ['violations']})
+    assert resultado.violations_count == 0, resultado.generate_report()
+
+
+@pytest.mark.parametrize('ruta', RUTAS)
+def test_sin_desborde_con_letra_al_doble(abrir, ruta):
+    p = abrir(ruta, 320)
+    base = p.evaluate('parseFloat(getComputedStyle(document.documentElement).fontSize)')
+    assert base >= 20  # como ONCE; INCI usa 19
+    p.add_style_tag(content=f'html {{ font-size: {base * 2}px !important }}')
+    assert p.evaluate('document.documentElement.scrollWidth') <= 320
