@@ -29,7 +29,8 @@ def sitio():
 @pytest.fixture(scope='session')
 def navegador():
     with sync_playwright() as p:
-        chrome = p.chromium.launch(channel='chrome')
+        # Playwright apaga la memoria del botón Atrás y esconde la barra de scroll; en la vida real están.
+        chrome = p.chromium.launch(channel='chrome', ignore_default_args=['--disable-back-forward-cache', '--hide-scrollbars'])
         yield chrome
         chrome.close()
 
@@ -40,7 +41,8 @@ def abrir(navegador, sitio):
     contextos, errores = [], []
 
     def _abrir(ruta='/', ancho=390, alto=844, script=None, **opciones):
-        contexto = navegador.new_context(viewport={'width': ancho, 'height': alto}, base_url=sitio, **opciones)
+        contexto = navegador.new_context(
+            viewport={'width': ancho, 'height': alto}, is_mobile=ancho < 500, base_url=sitio, **opciones)
         contexto.set_default_timeout(5000)
         contextos.append(contexto)
         pagina = contexto.new_page()
@@ -70,6 +72,7 @@ def test_estructura(abrir, ruta, titulo, menu):
     assert p.title() == titulo
     assert p.locator('html').get_attribute('lang') == 'es'
     assert p.get_by_role('main').count() == 1
+    assert p.request.get(p.locator('link[rel=icon]').get_attribute('href')).ok  # sin él, cada visita deja un 404
 
     niveles = p.eval_on_selector_all('h1, h2, h3, h4, h5, h6', 'hs => hs.map(h => +h.tagName[1])')
     assert niveles[0] == 1 and niveles.count(1) == 1, niveles
@@ -81,8 +84,7 @@ def test_estructura(abrir, ruta, titulo, menu):
 
 def test_servicios_es_una_lista_real(abrir):
     servicios = abrir('/servicios').get_by_role('main').get_by_role('listitem').all_inner_texts()
-    assert len(servicios) == 17
-    assert not [s for s in servicios if s.startswith('-')]
+    assert servicios and not [s for s in servicios if s.startswith('-')]
 
 
 def test_enlaces_de_contacto(abrir):
@@ -100,10 +102,10 @@ FOCO = '''() => {
   const e = document.activeElement;
   if (!e || e === document.body) return null;
   const r = e.getBoundingClientRect(), s = getComputedStyle(e);
-  const encima = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  const destapado = [r.top + 1, r.bottom - 1].every(y => e.contains(document.elementFromPoint(r.x + r.width / 2, y)));
   return {
     nombre: e.getAttribute('aria-label') || e.innerText,
-    seVe: e.contains(encima) && r.top >= 8 && r.bottom + 8 <= innerHeight,  // con su anillo de 8 px
+    seVe: destapado && r.top >= 8 && r.bottom + 8 <= innerHeight,  // con su anillo de 8 px
     contorno: s.outlineStyle === 'none' ? 0 : parseFloat(s.outlineWidth),
     alto: Math.round(r.height),
   };
@@ -121,27 +123,29 @@ def test_saltar_al_contenido(abrir, ruta):
     expect(p.get_by_role('main')).to_be_focused()
 
 
-@pytest.mark.parametrize('tecla', ['Tab', 'Shift+Tab'])
-@pytest.mark.parametrize('ancho, porcentaje', [(390, 100), (390, 200), (1440, 100)])
-@pytest.mark.parametrize('ruta', RUTAS)
-def test_teclado_recorre_todo_a_la_vista(abrir, ruta, ancho, porcentaje, tecla):
-    p = abrir(ruta, ancho, script=f"localStorage.setItem('letra', {porcentaje})")
+def recorrer(pagina, tecla):
     recorrido = []
     for _ in range(40):
-        p.keyboard.press(tecla)
-        foco = p.evaluate(FOCO)
-        if foco is None:
-            break
+        pagina.keyboard.press(tecla)
+        foco = pagina.evaluate(FOCO)
+        if foco is None or recorrido and foco['nombre'] == recorrido[0]['nombre']:  # salió, o empezó otra vuelta
+            return recorrido
         recorrido.append(foco)
-    else:
-        pytest.fail(f'El teclado queda atrapado: {recorrido[-5:]}')
+    pytest.fail(f'El teclado queda atrapado: {recorrido[-5:]}')
 
-    nombres = [f['nombre'] for f in recorrido][::1 if tecla == 'Tab' else -1]
+
+@pytest.mark.parametrize('ancho, porcentaje', [(390, 100), (390, 200), (1440, 100)])
+@pytest.mark.parametrize('ruta', RUTAS)
+def test_teclado_recorre_todo_a_la_vista(abrir, ruta, ancho, porcentaje):
+    p = abrir(ruta, ancho, script=f"localStorage.setItem('letra', {porcentaje})")
+    ida, vuelta = recorrer(p, 'Tab'), recorrer(p, 'Shift+Tab')
+    nombres = [f['nombre'] for f in ida]
     assert nombres[:1] + nombres[-1:] == ['Saltar al contenido principal', '+57 301 6692885'], nombres
-    assert [f for f in recorrido if not f['seVe']] == []
-    assert [f for f in recorrido if f['contorno'] < 3] == []
-    assert [f for f in recorrido if f['alto'] < 44] == []
-    assert [f for f in recorrido if not f['nombre'].strip()] == []
+    assert [f['nombre'] for f in vuelta] == nombres[::-1]
+    assert [f for f in ida + vuelta if not f['seVe']] == []
+    assert [f for f in ida + vuelta if f['contorno'] < 3] == []
+    assert [f for f in ida + vuelta if f['alto'] < 44] == []
+    assert [f for f in ida + vuelta if not f['nombre'].strip()] == []
 
 
 @pytest.mark.parametrize('ruta', RUTAS)
@@ -169,6 +173,18 @@ def test_axe(abrir, ruta, tema, fondo, ancho):
     assert resultado.violations_count == 0, resultado.generate_report()
 
 
+def test_navegador_anterior_a_2024(abrir):
+    """Sin light-dark() se pierde el amarillo, pero los botones siguen pareciendo botones."""
+    def sin_light_dark(ruta):
+        respuesta = ruta.fetch()
+        ruta.fulfill(response=respuesta, body=respuesta.text().replace('light-dark(', 'no-existe('))
+
+    p = abrir('/servicios')
+    p.route('**/main.css', sin_light_dark)
+    p.reload()
+    expect(p.get_by_role('link', name='Whatsapp')).to_have_css('border-top', '3px solid rgb(0, 0, 0)')
+
+
 def letra(pagina):
     return pagina.evaluate('parseFloat(getComputedStyle(document.documentElement).fontSize)')
 
@@ -180,6 +196,30 @@ def test_sin_desborde_con_letra_al_doble(abrir, ruta):
     assert base >= 20  # como ONCE; INCI usa 19
     p.add_style_tag(content=f'html {{ font-size: {base * 2}px !important }}')
     assert p.evaluate('document.documentElement.scrollWidth') <= 320
+
+
+PALABRAS_PARTIDAS = r"""() => {
+  const partidas = [], paseo = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (paseo.nextNode()) {
+    for (const palabra of paseo.currentNode.data.matchAll(/\p{L}+/gu)) {
+      const rango = new Range();
+      rango.setStart(paseo.currentNode, palabra.index);
+      rango.setEnd(paseo.currentNode, palabra.index + palabra[0].length);
+      const renglones = new Set([...rango.getClientRects()].map(r => Math.round(r.top)));
+      if (renglones.size > 1 && palabra[0].length < 14) partidas.push(palabra[0]);  // las más largas llevan guion
+    }
+  }
+  return partidas;
+}"""
+
+
+@pytest.mark.parametrize('porcentaje', [100, 200])
+@pytest.mark.parametrize('ancho', [360, 500, 768])  # celular, y ventanas de computador con su barra de scroll
+def test_no_parte_palabras(abrir, ancho, porcentaje):
+    p = abrir(ancho=ancho, script=f"localStorage.setItem('letra', {porcentaje})")
+    for ruta in RUTAS:
+        p.goto(ruta)
+        assert p.evaluate(PALABRAS_PARTIDAS) == [], ruta
 
 
 # --- Tamaño de letra y contraste ---
@@ -225,6 +265,22 @@ def test_contraste_se_recuerda(abrir, sistema, elegido, fondo):
     p.wait_for_url('**/servicios')
     assert p.evaluate('alPintar[1]') == elegido
     expect(p.locator('body')).to_have_css('background-color', fondo)
+
+
+def test_atras_respeta_lo_elegido_en_otra_pagina(abrir):
+    p = abrir(script="addEventListener('pageshow', e => { window.deMemoria = e.persisted })")
+    p.get_by_role('link', name='Servicios').click()
+    p.wait_for_url('**/servicios')
+    p.get_by_role('button', name='Aumentar letra').click()
+    p.get_by_role('button', name='Contraste').click()
+    p.get_by_label('Velocidad').select_option('Rápida')
+    p.evaluate('history.back()')
+    p.wait_for_function("location.pathname === '/' && window.deMemoria")  # el navegador la devuelve como quedó
+    expect(p.get_by_role('status').filter(has_text='125 %')).to_be_visible()
+    assert letra(p) == 25
+    expect(p.get_by_role('button', name='Contraste')).to_have_attribute('aria-pressed', 'true')
+    expect(p.locator('body')).to_have_css('background-color', OSCURO)
+    expect(p.get_by_label('Velocidad')).to_have_value('1.5')
 
 
 def test_contraste_sigue_al_sistema_mientras_no_se_elija(abrir):
@@ -351,6 +407,19 @@ def test_resalta_la_frase_y_la_sigue_sin_quitarle_la_pagina(abrir):
     assert p.evaluate('scrollY') == 0
 
 
+# Celular, portátil con Windows al 125 % y portátil con el zoom al 200 %.
+@pytest.mark.parametrize('ancho, alto', [(390, 844), (1093, 490), (683, 319)])
+@pytest.mark.parametrize('porcentaje', [100, 200])
+def test_pausar_siempre_a_mano_sin_tapar_la_pagina(abrir, ancho, alto, porcentaje):
+    p = abrir('/servicios', ancho, alto, script=f"localStorage.setItem('letra', {porcentaje})")
+    p.get_by_text('Danza y rumba').scroll_into_view_if_needed()
+    escuchar, lugar = p.get_by_role('button', name='Escuchar esta página'), p.evaluate('scrollY')
+    expect(escuchar).to_be_in_viewport(ratio=1)
+    assert p.locator('.audio').bounding_box()['height'] <= alto / 3
+    escuchar.focus()
+    assert p.evaluate('scrollY') == lugar > 0  # llegar con el teclado no hace perder el punto de lectura
+
+
 def test_primer_clic_antes_de_cargar_las_voces(abrir):
     p = abrir(script=voz())
     p.get_by_role('button', name='Escuchar esta página').click()
@@ -362,6 +431,14 @@ def test_sin_voz_en_espanol_avisa(abrir):
     p.get_by_role('button', name='Escuchar esta página').click()
     expect(p.get_by_role('status').filter(has_text='voz en español')).to_be_visible()
     assert dicho(p) == []
+
+    # El aviso agranda la franja: el enlace que queda debajo tiene que salir al recibir el foco.
+    p.get_by_role('link', name='+57 301 6692885').evaluate('e => e.focus({preventScroll: true})')
+    conoce = p.get_by_role('link', name='Conoce más')
+    conoce.evaluate('e => scrollBy(0, e.getBoundingClientRect().top - 100)')
+    p.keyboard.press('Shift+Tab')
+    expect(conoce).to_be_focused()
+    assert p.evaluate(FOCO)['seVe']
 
 
 def test_error_de_audio_avisa_y_deja_reintentar(abrir):

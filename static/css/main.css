@@ -18,7 +18,6 @@
     --boton-texto: light-dark(#fff, var(--negro));
     --margen: clamp(16px, 5vw, 80px);
     font-size: calc(125% * var(--letra, 1)); /* --letra: botones A− y A+ */
-    scroll-padding-block: 1rem;
 }
 
 *,
@@ -90,6 +89,17 @@ select {
 main:focus {
     outline: none;
     box-shadow: none;
+}
+
+/* Al recibir el foco, el anillo (8 px y 1 de redondeo) cabe en la pantalla y la franja de audio no tapa los enlaces. */
+a,
+button,
+select {
+    scroll-margin-block: 9px;
+}
+
+main a {
+    scroll-margin-top: 50vh;
 }
 
 .saltar {
@@ -207,12 +217,12 @@ main:focus {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 1.5rem;
+    gap: 8px 1.25em;
     padding: 8px var(--margen);
     border-block: 1px solid #777;
     background: var(--negro);
     color: #fff;
-    font-size: min(1.1rem, 6.5vw); /* con la letra al 200 % no tapa media pantalla del celular */
+    font-size: min(1.1rem, 6.5vw, max(22px, 5vh)); /* con la letra al 200 % no tapa media pantalla */
 }
 
 .audio div {
@@ -221,15 +231,12 @@ main:focus {
     gap: 12px;
 }
 
-@media (min-height: 500px) {
+/* Fija solo donde ocupa menos de un tercio de la pantalla. */
+@media (min-height: 500px), (min-height: 300px) and (min-width: 600px) {
     .audio {
         position: sticky;
         z-index: 1;
         top: 0;
-    }
-
-    :root {
-        scroll-padding-top: 8rem; /* el foco no queda tapado por la franja */
     }
 }
 
@@ -244,7 +251,10 @@ main:focus {
     flex-basis: 100%;
 }
 
+/* Las dos primeras líneas son para navegadores sin light-dark(). */
 ::highlight(leyendo) {
+    background: #f8e81c;
+    color: #111;
     background: light-dark(#111, #f8e81c);
     color: light-dark(#f8e81c, #111);
 }
@@ -264,7 +274,7 @@ main:focus {
 }
 
 .portada .nombre {
-    font-size: min(8rem, 15vw);
+    font-size: min(8rem, 14vw);
     line-height: 1;
 }
 
@@ -301,7 +311,7 @@ main:focus {
 
 .servicios {
     padding-left: 1.2em;
-    font-size: min(clamp(1.15rem, 2.4vw, 1.6rem), 12vw);
+    font-size: min(clamp(1.15rem, 2.4vw, 1.6rem), 11vw);
     font-weight: 600;
     line-height: 1.35;
     list-style: square;
@@ -334,7 +344,8 @@ main:focus {
     justify-content: center;
     min-height: 60px;
     padding: 0.5em min(1.5em, 6vw);
-    border: 3px solid var(--boton);
+    border: 3px solid;
+    border-color: var(--boton); /* aparte: sin light-dark() queda el borde del color del texto */
     border-radius: 12px;
     background: var(--boton);
     color: var(--boton-texto);

@@ -10,21 +10,30 @@
     const guardar = (clave, valor) => {
         try { localStorage.setItem(clave, valor); } catch { /* no se recuerda */ }
     };
+    // Con Atrás, el navegador devuelve la página como quedó, sin lo que se eligió después en otra.
+    const alVolver = tarea => addEventListener('pageshow', e => {
+        if (e.persisted) tarea();
+    });
 
     // --- Tamaño de letra y contraste ---
 
     const limitar = porcentaje => Math.min(200, Math.max(100, porcentaje));
-    let letra = limitar(Number(leer('letra')) || 100);
-    let tema = leer('tema'); // 'claro', 'oscuro' o nada: el del sistema
+    let letra = 100;
+    let tema; // 'claro', 'oscuro' o nada: el del sistema
     const esOscuro = () => tema ? tema === 'oscuro' : oscuroDelSistema.matches;
 
     const aplicar = () => {
         raiz.style.setProperty('--letra', letra / 100);
         if (tema) raiz.style.colorScheme = esOscuro() ? 'dark' : 'light';
     };
+    const recordar = () => {
+        letra = limitar(Number(leer('letra')) || letra);
+        tema = leer('tema') || tema;
+        aplicar();
+    };
 
     raiz.classList.add('js');
-    aplicar();
+    recordar();
 
     const prepararAjustes = () => {
         const menos = document.getElementById('letra-menos');
@@ -54,6 +63,10 @@
             mostrar();
         });
         oscuroDelSistema.addEventListener('change', mostrar);
+        alVolver(() => {
+            recordar();
+            mostrar();
+        });
         mostrar();
     };
 
@@ -173,8 +186,12 @@
             decir();
         });
 
-        velocidad.value = leer('velocidad') || '1';
-        if (!velocidad.value) velocidad.value = '1'; // lo guardado ya no es una de las opciones
+        const recordarVelocidad = () => {
+            velocidad.value = leer('velocidad') || velocidad.value;
+            if (!velocidad.value) velocidad.value = '1'; // lo guardado ya no es una de las opciones
+        };
+        recordarVelocidad();
+        alVolver(recordarVelocidad);
         velocidad.addEventListener('change', () => {
             guardar('velocidad', velocidad.value);
             if (!locucion) return;
